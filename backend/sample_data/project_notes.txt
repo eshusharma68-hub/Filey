@@ -1,0 +1,3 @@
+Filey Project Notes
+
+The application uses a Flask backend, a React dashboard, SQLite metadata storage, FAISS semantic retrieval, and optional Ollama responses for local RAG chat.

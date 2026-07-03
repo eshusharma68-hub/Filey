@@ -1,0 +1,7 @@
+DBMS Practical: Inner Join
+
+Create two relational tables, Students and Marks. Use an INNER JOIN query to retrieve students with their marks where the student identifiers match.
+
+SELECT students.name, marks.subject, marks.score
+FROM students
+INNER JOIN marks ON students.id = marks.student_id;
