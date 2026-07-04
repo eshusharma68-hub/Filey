@@ -25,6 +25,14 @@ def payload() -> dict:
     return request.get_json(silent=True) or {}
 
 
+def int_payload(name: str, default: int, minimum: int = 1, maximum: int = 50) -> int:
+    try:
+        value = int(payload().get(name, default))
+    except (TypeError, ValueError):
+        return default
+    return max(minimum, min(maximum, value))
+
+
 def parse_json(value, fallback):
     if not value:
         return fallback
@@ -70,6 +78,7 @@ def cleanup_missing_files() -> int:
         rows = conn.execute("SELECT id, path FROM indexed_files").fetchall()
         dead_ids = [row["id"] for row in rows if not Path(row["path"]).is_file()]
         if dead_ids:
+            conn.executemany("DELETE FROM embeddings WHERE file_id = ?", [(i,) for i in dead_ids])
             conn.executemany("DELETE FROM indexed_files WHERE id = ?", [(i,) for i in dead_ids])
     return len(dead_ids)
 
@@ -81,6 +90,7 @@ def remove_if_missing(file_id: int, path: Path) -> bool:
     if path.is_file():
         return True
     with get_db() as conn:
+        conn.execute("DELETE FROM embeddings WHERE file_id = ?", (file_id,))
         conn.execute("DELETE FROM indexed_files WHERE id = ?", (file_id,))
     return False
 
@@ -165,14 +175,14 @@ def organize():
 @api.post("/search")
 def search():
     query = payload().get("query", "")
-    top_k = int(payload().get("top_k", 5))
+    top_k = int_payload("top_k", 5)
     return jsonify({"query": query, "results": semantic_retriever.search(query, top_k)})
 
 
 @api.post("/image-search")
 def image_search():
     query = payload().get("query", "")
-    top_k = int(payload().get("top_k", 5))
+    top_k = int_payload("top_k", 5)
     return jsonify({"query": query, "results": image_retriever.search(query, top_k)})
 
 
@@ -272,7 +282,11 @@ def generate_summary(file_id: int):
         row = conn.execute("SELECT * FROM indexed_files WHERE id = ?", (file_id,)).fetchone()
         if not row:
             return jsonify({"error": "file not found"}), 404
-        if row["summary"] and not force:
+        if not Path(row["path"]).is_file():
+            conn.execute("DELETE FROM indexed_files WHERE id = ?", (file_id,))
+            return jsonify({"error": "file not found"}), 404
+        cached_summary = parse_json(row["summary"], [])
+        if row["summary"] and len(cached_summary) >= 3 and not force:
             return jsonify({"file": serialize_file(row), "cached": True})
         text = " ".join(str(row[key] or "") for key in ("extracted_text", "ocr_text", "preview"))
         summary = summarize_text(text, row["name"], row["category"])
@@ -302,18 +316,10 @@ def generate_summary(file_id: int):
 
 @api.get("/analytics")
 def analytics():
+    backfill_missing_metadata()
     with get_db() as conn:
         rows = conn.execute("SELECT * FROM indexed_files ORDER BY size DESC").fetchall()
         operations = conn.execute("SELECT * FROM operations ORDER BY id DESC LIMIT 8").fetchall()
-        exact_duplicate_rows = conn.execute(
-            """
-            SELECT sha256, COUNT(*) AS count
-            FROM indexed_files
-            WHERE sha256 IS NOT NULL AND sha256 != ''
-            GROUP BY sha256
-            HAVING COUNT(*) > 1
-            """
-        ).fetchall()
     rows = filter_existing(rows)
     image_retriever.ensure_indexed()
     files_data = [dict(row) for row in rows]
@@ -324,6 +330,11 @@ def analytics():
         category = file.get("category") or "Unsorted"
         category_counts[category] = category_counts.get(category, 0) + 1
         folders.add(str(Path(file["path"]).parent))
+    hash_counts = {}
+    for file in files_data:
+        sha = file.get("sha256")
+        if sha:
+            hash_counts[sha] = hash_counts.get(sha, 0) + 1
     largest = [serialize_file(row) for row in rows[:5]]
     most_common = max(category_counts.items(), key=lambda item: item[1])[0] if category_counts else "None"
     return jsonify(
@@ -337,13 +348,14 @@ def analytics():
             "category_distribution": category_counts,
             "recent_activity": [dict(row) for row in operations],
             "most_common_category": most_common,
-            "duplicate_count": sum(int(row["count"]) - 1 for row in exact_duplicate_rows),
+            "duplicate_count": sum(count - 1 for count in hash_counts.values() if count > 1),
         }
     )
 
 
 @api.get("/duplicates")
 def duplicates():
+    backfill_missing_metadata()
     with get_db() as conn:
         exact_hashes = conn.execute(
             """
@@ -402,4 +414,4 @@ def evaluate_retrieval():
         {"query": "project architecture with flask react faiss", "expected": "project_notes"},
         {"query": "tax payment invoice bank transfer", "expected": "finance_invoice"},
     ]
-    return jsonify(semantic_retriever.evaluate(cases, top_k=int(payload().get("top_k", 5))))
+    return jsonify(semantic_retriever.evaluate(cases, top_k=int_payload("top_k", 5)))

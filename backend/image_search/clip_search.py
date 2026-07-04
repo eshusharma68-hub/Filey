@@ -121,6 +121,7 @@ class ImageRetriever:
         query = query.strip()
         if not query:
             return []
+        self.ensure_indexed()
 
         with get_db() as conn:
             rows = conn.execute(
@@ -137,7 +138,11 @@ class ImageRetriever:
 
         query_vec = self._encode_text(query)
         scored = []
+        seen_paths = set()
         for row in rows:
+            if row["path"] in seen_paths or not Path(row["path"]).is_file():
+                continue
+            seen_paths.add(row["path"])
             if query_vec is None:
                 similarity = self._fallback_score(query, row)
                 scored.append((similarity, row, "fallback"))
@@ -149,12 +154,14 @@ class ImageRetriever:
                     scored.append((similarity, row, "clip"))
                 except Exception as e:
                     print("Corrupt image embedding:", e)
-                    continue
+                    similarity = self._fallback_score(query, row)
+                    scored.append((similarity, row, "fallback"))
             else:
-                continue
+                similarity = self._fallback_score(query, row)
+                scored.append((similarity, row, "fallback"))
 
         if query_vec is not None:
-            scored = [item for item in scored if item[0] > self.MIN_SIMILARITY]
+            scored = [item for item in scored if item[0] > self.MIN_SIMILARITY or item[2] == "fallback"]
         scored.sort(key=lambda item: item[0], reverse=True)
         scored = scored[:top_k]
 
@@ -166,6 +173,7 @@ class ImageRetriever:
                 "category": row["category"],
                 "preview": row["preview"] or row["ocr_text"] or "",
                 "document_type": row["document_type"],
+                "is_image": True,
                 "score": round(max(min(float(similarity), 1.0), 0.0) * 100, 2),
                 "similarity": round(float(similarity), 4),
                 "engine": "CLIP" if engine == "clip" else "Fallback",

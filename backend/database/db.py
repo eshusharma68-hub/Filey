@@ -14,6 +14,7 @@ def init_db() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     schema = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
     with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("PRAGMA foreign_keys = ON")
         conn.executescript(schema)
         _ensure_columns(conn)
         conn.commit()
@@ -44,6 +45,7 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
 def get_db():
     init_db()
     conn = sqlite3.connect(DB_PATH)
+    conn.execute("PRAGMA foreign_keys = ON")
     conn.row_factory = sqlite3.Row
     try:
         yield conn

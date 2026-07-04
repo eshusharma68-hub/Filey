@@ -1,8 +1,8 @@
-import { Copy, FileText, Image as ImageIcon } from "lucide-react";
+import { Copy, Eye, FileText, Image as ImageIcon, MoreHorizontal } from "lucide-react";
 import { motion } from "framer-motion";
 import { previewUrl } from "../api/filey";
 
-export default function FileGrid({ files, query, onSelect, duplicateIds = new Set() }) {
+export default function FileGrid({ files, query, onSelect, duplicateIds = new Set(), title = "Local File Index" }) {
   const visible = files.filter((file) => {
     if (!query) return true;
     return `${file.name} ${file.category} ${file.preview} ${file.document_type} ${file.keywords}`.toLowerCase().includes(query.toLowerCase());
@@ -11,7 +11,7 @@ export default function FileGrid({ files, query, onSelect, duplicateIds = new Se
   return (
     <section className="min-h-[460px]">
       <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Local File Index</h2>
+        <h2 className="text-lg font-semibold">{title}</h2>
         <span className="rounded-md bg-neon/15 px-3 py-1 text-sm font-semibold text-flare">
           {visible.length} / {files.length} items
         </span>
@@ -23,8 +23,12 @@ export default function FileGrid({ files, query, onSelect, duplicateIds = new Se
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: index * 0.025 }}
-            className="glass group cursor-pointer overflow-hidden rounded-lg transition hover:border-flare/60"
+            className="glass group cursor-pointer overflow-hidden rounded-lg transition duration-200 hover:-translate-y-1 hover:border-flare/60 hover:shadow-glow"
             onClick={() => onSelect?.(file)}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              onSelect?.(file);
+            }}
           >
             <div className="relative flex aspect-[4/3] items-center justify-center overflow-hidden bg-white/[0.03]">
               {file.is_image ? (
@@ -33,7 +37,10 @@ export default function FileGrid({ files, query, onSelect, duplicateIds = new Se
                 <FileText className="h-11 w-11 text-zinc-500" />
               )}
               <div className="absolute right-2 top-2 rounded-md bg-black/70 p-1.5 text-flare opacity-0 transition group-hover:opacity-100">
-                {file.is_image ? <ImageIcon className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
+                {file.is_image ? <ImageIcon className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </div>
+              <div className="absolute bottom-2 right-2 rounded-md bg-black/70 p-1.5 text-zinc-300 opacity-0 transition group-hover:opacity-100">
+                <MoreHorizontal className="h-4 w-4" />
               </div>
               {duplicateIds.has(file.id) ? (
                 <div className="absolute left-2 top-2 rounded-md bg-rose-500/20 px-2 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-rose-200">
@@ -50,8 +57,10 @@ export default function FileGrid({ files, query, onSelect, duplicateIds = new Se
         ))}
       </div>
       {visible.length === 0 ? (
-        <div className="glass flex min-h-[220px] items-center justify-center rounded-lg text-sm text-zinc-500">
-          No indexed files match this view.
+        <div className="glass flex min-h-[260px] flex-col items-center justify-center rounded-lg text-center text-sm text-zinc-500">
+          <FileText className="mb-3 h-10 w-10 text-flare/70" />
+          <p className="font-semibold text-zinc-300">No files in this view</p>
+          <p className="mt-1 max-w-sm">Scan a folder, upload files, or clear the current search query.</p>
         </div>
       ) : null}
     </section>

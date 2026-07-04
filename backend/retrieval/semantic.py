@@ -4,6 +4,7 @@ import pickle
 import re
 import hashlib
 from difflib import SequenceMatcher
+from pathlib import Path
 
 import numpy as np
 
@@ -109,6 +110,9 @@ class SemanticRetriever:
         return min(1.0, direct * 0.78 + fuzzy * 0.22)
 
     def search(self, query: str, top_k: int = 5) -> list[dict]:
+        query = query.strip()
+        if not query:
+            return []
         with get_db() as conn:
             rows = conn.execute(
                 """
@@ -119,6 +123,10 @@ class SemanticRetriever:
                 """
             ).fetchall()
 
+        if not rows:
+            return self._metadata_fallback(query, top_k)
+
+        rows = [row for row in rows if Path(row["path"]).is_file()]
         if not rows:
             return self._metadata_fallback(query, top_k)
 
@@ -167,6 +175,8 @@ class SemanticRetriever:
             ).fetchall()
         scored = []
         for row in rows:
+            if not Path(row["path"]).is_file():
+                continue
             haystack = " ".join(
                 str(row[key] or "") for key in ("name", "category", "preview", "extracted_text", "ocr_text", "summary")
             )

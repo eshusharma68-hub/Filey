@@ -176,6 +176,17 @@ def summarize_text(text: str, name: str = "", category: str = "") -> dict:
             scored.append((score, index, sentence))
         selected = sorted(sorted(scored, reverse=True)[:6], key=lambda item: item[1])
         bullets = [sentence[:240] for _, _, sentence in selected[: max(3, min(6, len(selected)))]]
+    while len(bullets) < 3:
+        if keywords:
+            bullets.append(f"Key terms include {', '.join(keywords[: min(5, len(keywords))])}.")
+        elif category:
+            bullets.append(f"The file is categorized as {category}.")
+        else:
+            bullets.append("Additional detail is limited because the extracted text is short.")
+        if len(set(bullets)) < len(bullets):
+            bullets[-1] = f"Document reference: {name or 'local file'}."
+            if len(set(bullets)) < len(bullets):
+                bullets[-1] = "Additional detail is limited because the extracted text is short."
     topics = keywords[:5] or [category.lower()] if category else keywords[:5]
     return {
         "summary": json.dumps(bullets),

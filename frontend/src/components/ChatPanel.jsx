@@ -1,17 +1,17 @@
 import { Bot, Image, Search, Send, Sparkles } from "lucide-react";
+import { motion } from "framer-motion";
 import { useState } from "react";
-import { api } from "../api/filey";
+import { api, previewUrl } from "../api/filey";
 
 export default function ChatPanel({ onRefresh }) {
   const [mode, setMode] = useState("documents");
   const [query, setQuery] = useState("");
   const [messages, setMessages] = useState([]);
   const [busy, setBusy] = useState(false);
+  const suggestions = ["Find my finance files", "Show DBMS notes", "Find black and white images", "Where is my resume"];
 
-  async function submit(event) {
-    event.preventDefault();
-    if (!query.trim() || busy) return;
-    const text = query.trim();
+  async function ask(text) {
+    if (!text.trim() || busy) return;
     setMessages((items) => [...items, { role: "user", content: text }]);
     setQuery("");
     setBusy(true);
@@ -26,12 +26,17 @@ export default function ChatPanel({ onRefresh }) {
           results
         }
       ]);
-      onRefresh();
+      onRefresh?.();
     } catch (error) {
       setMessages((items) => [...items, { role: "assistant", content: error.message, results: [] }]);
     } finally {
       setBusy(false);
     }
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    ask(query.trim());
   }
 
   return (
@@ -44,17 +49,48 @@ export default function ChatPanel({ onRefresh }) {
         </div>
       </header>
       <div className="flex-1 space-y-4 overflow-auto p-5">
+        {messages.length === 0 ? (
+          <div className="glass rounded-lg p-4">
+            <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-zinc-300">
+              <Sparkles className="h-4 w-4 text-flare" />Suggested prompts
+            </div>
+            <div className="space-y-2">
+              {suggestions.map((item) => (
+                <button
+                  key={item}
+                  onClick={() => ask(item)}
+                  className="block w-full rounded-md bg-black/40 px-3 py-2 text-left text-sm text-zinc-400 hover:bg-white/10 hover:text-zinc-100"
+                >
+                  {item}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
         {messages.map((message, index) => (
-          <div key={`${message.role}-${index}`} className={message.role === "user" ? "ml-8 rounded-lg bg-neon px-4 py-3 text-white" : "glass rounded-lg p-4"}>
+          <motion.div
+            key={`${message.role}-${index}`}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            className={message.role === "user" ? "ml-8 rounded-lg bg-neon px-4 py-3 text-white" : "glass rounded-lg p-4"}
+          >
             <p className="text-sm leading-6">{message.content}</p>
             {message.results?.length ? (
               <div className="mt-4 space-y-2">
                 <p className="text-xs uppercase tracking-[0.16em] text-zinc-500">Attached Files</p>
                 {message.results.map((result) => (
                   <div key={result.path} className="rounded-md bg-black/60 p-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="truncate text-sm font-semibold">{result.name}</span>
-                      <span className="text-xs font-bold text-flare">{result.score}%</span>
+                    <div className="flex items-center gap-3">
+                      {result.is_image ? (
+                        <img src={previewUrl(result.id)} alt={result.name} className="h-11 w-11 rounded-md object-cover" />
+                      ) : null}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="truncate text-sm font-semibold">{result.name}</span>
+                          <span className="text-xs font-bold text-flare">{result.score}%</span>
+                        </div>
+                        <p className="truncate text-xs text-zinc-500">{result.category || result.document_type || "Local file"}</p>
+                      </div>
                     </div>
                     {result.semantic_score !== undefined ? (
                       <p className="mt-1 text-[11px] uppercase tracking-[0.14em] text-zinc-500">
@@ -66,7 +102,7 @@ export default function ChatPanel({ onRefresh }) {
                 ))}
               </div>
             ) : null}
-          </div>
+          </motion.div>
         ))}
         {busy ? (
           <div className="inline-flex rounded-full bg-white/10 px-4 py-2 text-xs uppercase tracking-[0.18em] text-zinc-400">
